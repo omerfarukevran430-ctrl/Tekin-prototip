@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>tekinZOR</title>
+    <style>
+        /* Genel sayfa tasarımı ve ortalama */
+        body { margin: 0; padding: 0; background-color: #e0e0e0; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden; }
+        
+        /* Oyun ekranı çerçevesi */
+        #gameContainer { position: relative; width: 800px; height: 300px; background-color: #ffffff; border: 3px solid #333; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 20px rgba(0,0,0,0.2); }
+        canvas { display: block; }
+        
+        /* Sağ üstteki Skor */
+        #scoreScreen { position: absolute; top: 15px; right: 20px; font-size: 24px; font-weight: bold; color: #333; z-index: 10; }
+        
+        /* Menü ekranları (Başlangıç ve Game Over) */
+        #startScreen, #gameOverScreen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 20; }
+        
+        h1 { font-size: 60px; margin-bottom: 20px; color: #d32f2f; text-shadow: 2px 2px 0px #000; letter-spacing: 2px; margin-top: 0;}
+        #gameOverScreen h1 { color: #000; text-shadow: none; font-size: 50px; }
+        
+        button { padding: 15px 50px; font-size: 28px; font-weight: bold; cursor: pointer; background-color: #4CAF50; color: white; border: none; border-radius: 8px; box-shadow: 0 5px 0px #2E7D32; transition: 0.1s; }
+        button:active { transform: translateY(5px); box-shadow: 0 0px 0px #2E7D32; }
+        
+        #gameOverScreen { display: none; } /* Başlangıçta Game Over gizli */
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="800" height="300"></canvas>
+    
+    <div id="scoreScreen">Skor: <span id="score">0</span></div>
+
+    <div id="startScreen">
+        <h1>tekinZOR</h1>
+        <button id="playBtn">Oyna</button>
+    </div>
+
+    <div id="gameOverScreen">
+        <h1>GAME OVER</h1>
+        <button id="restartBtn">Tekrar Dene</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Arayüz Elementleri
+    const startScreen = document.getElementById("startScreen");
+    const gameOverScreen = document.getElementById("gameOverScreen");
+    const scoreElement = document.getElementById("score");
+    const playBtn = document.getElementById("playBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    // Oyun Değişkenleri
+    let isPlaying = false;
+    let score = 0;
+    let frameCount = 0;
+    let animationId;
+
+    // Zemin Yüksekliği
+    const groundY = 250;
+
+    // Karakter (Top) Özellikleri
+    const player = {
+        x: 100,
+        y: groundY - 15,
+        radius: 15,
+        dy: 0,           // Düşey hız
+        gravity: 0.8,    // Yerçekimi şiddeti
+        jumpPower: -12,  // Zıplama gücü
+        grounded: true
+    };
+
+    // Kazıklar (Engeller)
+    let obstacles = [];
+    const obstacleSpeed = 7;
+
+    // Oyunu Sıfırlama ve Başlatma Fonksiyonu
+    function resetGame() {
+        player.y = groundY - player.radius;
+        player.dy = 0;
+        player.grounded = true;
+        obstacles = [];
+        score = 0;
+        frameCount = 0;
+        scoreElement.innerText = score;
+        
+        isPlaying = true;
+        startScreen.style.display = "none";
+        gameOverScreen.style.display = "none";
+        
+        gameLoop();
+    }
+
+    // Zıplama Fonksiyonu (Sadece yerdeyken zıplayabilir)
+    function jump() {
+        if (player.grounded && isPlaying) {
+            player.dy = player.jumpPower;
+            player.grounded = false;
+        }
+    }
+
+    // Kontroller (Tıklama veya Boşluk tuşu)
+    window.addEventListener("keydown", (e) => {
+        if ((e.code === "Space" || e.code === "ArrowUp") && isPlaying) {
+            e.preventDefault(); // Sayfanın aşağı kaymasını engeller
+            jump();
+        }
+    });
+    
+    // Ekrana tıklandığında (veya telefonda dokunulduğunda) zıpla
+    window.addEventListener("mousedown", (e) => {
+        // Butonlara tıklanıyorsa zıplama yapma
+        if (e.target.tagName !== 'BUTTON' && isPlaying) {
+            jump();
+        }
+    });
+    window.addEventListener("touchstart", (e) => {
+        if (e.target.tagName !== 'BUTTON' && isPlaying) {
+            jump();
+        }
+    });
+
+    playBtn.addEventListener("click", resetGame);
+    restartBtn.addEventListener("click", resetGame);
+
+    // Çizim Fonksiyonları
+    function drawPlayer() {
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+        ctx.fillStyle = "#2196F3"; // Mavi Top
+        ctx.fill();
+        ctx.closePath();
+    }
+
+    function drawObstacles() {
+        ctx.fillStyle = "#d32f2f"; // Kırmızı Kazıklar
+        obstacles.forEach(obs => {
+            ctx.beginPath();
+            // Üçgen çizimi
+            ctx.moveTo(obs.x, groundY); 
+            ctx.lineTo(obs.x + obs.width / 2, groundY - obs.height); 
+            ctx.lineTo(obs.x + obs.width, groundY); 
+            ctx.fill();
+            ctx.closePath();
+        });
+    }
+
+    function drawGround() {
+        ctx.fillStyle = "#424242";
+        ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+        // Zemin çizgisi
+        ctx.fillStyle = "#212121";
+        ctx.fillRect(0, groundY, canvas.width, 5);
+    }
+
+    // Fizik ve Mantık Güncellemeleri
+    function update() {
+        // Yerçekimi etkisi
+        player.dy += player.gravity;
+        player.y += player.dy;
+
+        // Yere çarpma kontrolü
+        if (player.y + player.radius >= groundY) {
+            player.y = groundY - player.radius;
+            player.dy = 0;
+            player.grounded = true;
+        }
+
+        // Rastgele Kazık Üretme
+        if (frameCount % 80 === 0) { // Buradaki sayıyı küçülterek kazıkları sıklaştırabilirsin
+            obstacles.push({
+                x: canvas.width,
+                width: 20 + Math.random() * 10, // Genişlik değişebilir
+                height: 30 + Math.random() * 25 // Boyut değişebilir
+            });
+        }
+
+        // Kazıkları hareket ettirme ve Çarpışma Testi
+        for (let i = 0; i < obstacles.length; i++) {
+            obstacles[i].x -= obstacleSpeed;
+
+            // Çarpışma (Basit bir kutu mantığı ile test ediyoruz)
+            let kazikSol = obstacles[i].x;
+            let kazikSag = obstacles[i].x + obstacles[i].width;
+            let kazikUst = groundY - obstacles[i].height;
+
+            let topSag = player.x + player.radius - 5; // Hata payı bıraktık
+            let topSol = player.x - player.radius + 5;
+            let topAlt = player.y + player.radius - 5;
+
+            // Eğer top kazığın içine girerse
+            if (topSag > kazikSol && topSol < kazikSag && topAlt > kazikUst) {
+                gameOver();
+            }
+        }
+
+        // Ekrandan çıkan kazıkları silme (hafıza dolmasın diye)
+        obstacles = obstacles.filter(obs => obs.x + obs.width > 0);
+
+        // Skoru artırma (her 10 karede 1 puan)
+        if (frameCount % 10 === 0) {
+            score++;
+            scoreElement.innerText = score;
+        }
+
+        frameCount++;
+    }
+
+    function gameOver() {
+        isPlaying = false;
+        cancelAnimationFrame(animationId);
+        gameOverScreen.style.display = "flex";
+    }
+
+    // Ana Oyun Döngüsü
+    function gameLoop() {
+        if (!isPlaying) return;
+
+        // Ekranı temizle
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Her şeyi sırayla çiz
+        drawGround();
+        drawObstacles();
+        drawPlayer();
+        
+        // Mantığı güncelle
+        update();
+
+        // Döngüyü tekrarla
+        animationId = requestAnimationFrame(gameLoop);
+    }
+
+    // Oyun açılır açılmaz arka planı bir kere çiz
+    drawGround();
+    drawPlayer();
+
+</script>
+</body>
+</html>
